@@ -64,4 +64,4 @@ Some tools also use requests, scipy, matplotlib, geopandas and shapely.
 | `configs/` | One config per dataset: sources, codes, thresholds, merge priority, export jobs |
 | `tests/` | Unit tests |
 | `tools/` | Scripts that measured something, fetched a source, or built a decision table; each finding names the script that produced it |
-| `docs/` | This page, [sources.md](sources.md), [station-dataset.md](station-dataset.md), [findings.md](findings.md) and [references.md](references.md) |
+| `docs/` | This page, [sources.md](sources.md), [other-variables.md](other-variables.md), [station-dataset.md](station-dataset.md), [findings.md](findings.md) and [references.md](references.md) |

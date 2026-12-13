@@ -281,6 +281,62 @@ def test_station_month_grid_variants_1990_and_1997(tmp_path, monkeypatch):
     assert got["1997-01-01"][0] == 3.0 and got["1997-01-02"][0] == 0.0       # text ids, 2-digit year, second sheet
 
 
+def test_station_month_grid_eastern_ids_and_file_year(tmp_path, monkeypatch):
+    """F87: short eastern ids take the 97 block (14 -> 97014), also when written as 96014; a row whose year differs
+    from the file name is skipped; western ids keep 96000 + id."""
+    from wxgrid.readers import station_month_grid as smg
+
+    class Sheet:
+        def __init__(self, rows):
+            self.rows, self.nrows, self.ncols = rows, len(rows), max(len(r) for r in rows)
+
+        def cell_value(self, r, c):
+            return self.rows[r][c] if c < len(self.rows[r]) else ""
+
+    class Book:
+        def __init__(self, sheets):
+            self._s = sheets
+
+        def sheets(self):
+            return self._s
+
+    head = ["NO STA", "STA", "TAHUN", "BULAN", "R1", "R2"]
+    books = {
+        b"1994": Book([Sheet([head, [1.0, "SABANG", 1994.0, 1.0, 7.0, 0.0], [14.0, "MANADO", 1994.0, 1.0, 12.0, 3.0]])]),
+        b"1998": Book([Sheet([head, [96014.0, "MENADO", 1998.0, 2.0, 4.0, 1.0]])]),
+        b"1999": Book([Sheet([head, [96.0, "POSO", 0.0, 1.0, 9.0, 9.0], [96.0, "POSO", 1999.0, 2.0, 5.0, 6.0]])]),
+    }
+    for y in books:
+        (tmp_path / f"{y.decode()}.xls").write_bytes(y)
+    monkeypatch.setattr(smg.xlrd, "open_workbook", lambda file_contents=None, **k: books[file_contents])
+    cat = tmp_path / "cat.csv"
+    cat.write_text("wmo,lat,lon,elev,name\n96001,5.87,95.33,126,SABANG\n97014,1.54,124.92,80,MANADO\n"
+                   "97096,-1.38,120.66,10,POSO\n", encoding="utf-8")
+    src = dict(name="chind", path=str(tmp_path), year_pattern=r"^(19|20)\d\d\.xls$", id_col=["NOMOR", "NO STA"], name_col="STA",
+               year_col="TAHUN", month_col="BULAN", day_prefix="R", id_to_wmo_offset=96000, missing_codes=[9999],
+               variable="RR", units="mm", catalogue_csv=str(cat), check_file_year=True,
+               id_offset_overrides=[dict(offset=97000, ids=[14, 96])])
+    st, se, ob = smg.read(src, [90, -15, 145, 12])
+    assert sorted(st.station_key) == ["chind:96001", "chind:97014", "chind:97096"]
+    got = {(sid, d.strftime("%Y-%m-%d")): v for sid, d, v in zip(ob.series_id, ob.date, ob.value)}
+    assert got[("chind:97014:RR", "1994-01-01")] == 12.0 and got[("chind:97014:RR", "1998-02-01")] == 4.0
+    assert got[("chind:96001:RR", "1994-01-01")] == 7.0
+    assert ("chind:97096:RR", "1900-01-01") not in got and got[("chind:97096:RR", "1999-02-01")] == 5.0
+
+
+def test_fdrs_cleaned_table_reads(tmp_path):
+    """F87: the cleaned FDRS table (tools/prepare_fdrs_rain.py layout) reads through long_csv with its WMO number."""
+    from wxgrid.readers import long_csv
+    (tmp_path / "st.csv").write_text("station,wmo,name,lat,lon,elev\n97014,97014,Sam Ratulangi,1.54,124.92,80\n", encoding="utf-8")
+    (tmp_path / "d.csv").write_text("station,date,rr_mm\n97014,2003-01-01,12.0\n97014,2003-01-02,0.0\n", encoding="utf-8")
+    src = dict(name="fdrs", path=str(tmp_path), country="ID",
+               stations=dict(file="st.csv", id="station", name="name", lat="lat", lon="lon", elev="elev", wmo="wmo"),
+               tables=[dict(file="d.csv", id="station", date=dict(column="date", format="%Y-%m-%d"), values={"rr_mm": "RR"})])
+    st, se, ob = long_csv.read(src, [90, -15, 145, 12])
+    assert st.wmo_id.tolist() == ["97014"] and se.series_id.tolist() == ["fdrs:97014:RR"]
+    assert ob.value.tolist() == [12.0, 0.0]
+
+
 def test_export_mirror_copies_release_files(tmp_path):
     from wxgrid.export import _mirror
     out = tmp_path / "export"

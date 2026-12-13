@@ -20,6 +20,7 @@ archive, the merge priority in that config decides which one is used.
 | `sumbar_daily` | `post_forms` | West Sumatra rain posts |
 | `sumsel_posts` | `post_forms` | South Sumatra district rain posts |
 | `larantuka` | `post_forms` | NTT climate station |
+| `fdrs` | `long_csv` | ASEAN Fire Danger Rating System inputs, BMG: 24 h rain to 00 UTC, 2002-2005 (Access database, exported read-only and cleaned by `tools/prepare_fdrs_rain.py`) |
 
 Raw and compiled data live outside the repository (paths in the config). Only the draft rainfall release
 is copied in, to `data/`. Each source keeps its own terms of use, and they apply to that copy too. The terms of several

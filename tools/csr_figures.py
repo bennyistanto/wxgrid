@@ -10,7 +10,7 @@ Output (site repo, docs/assets/image-csr/):
 Also writes docs/img/station-map.png in this repository (the wide map, for the README).
 Provider group of a site (from its member sources): PU rain posts if any member is pu_sihka or jatim; else BMKG, Dutch-era and
 derived archives if any member is bmkg_xlsx, chind, fklim, agro, bmg_posts, sumbar_daily, larantuka, sacad,
-sacad_synop, ghcnd or knmi (KNMI = the Dutch-era service); else compendium and other posts (asean_comp only, sumsel_posts).
+sacad_synop, ghcnd, knmi (KNMI = the Dutch-era service) or fdrs; else compendium and other posts (asean_comp only, sumsel_posts).
 Colours: reference palette slots 1-3 (validated all-pairs, light mode); sequential blue ramp for coverage.
 Usage: python tools/csr_figures.py
 """
@@ -37,7 +37,7 @@ EXTENT = (94.0, 142.0, -11.8, 7.0)
 SURFACE, INK, INK2, GRID = "#fcfcfb", "#0b0b0b", "#52514e", "#e4e3df"
 GROUPS = [("BMKG, Dutch-era and derived archives", "#2a78d6"), ("PU rain posts", "#eb6834"), ("Compendium and other posts", "#1baf7a")]
 PU = {"pu_sihka", "jatim"}
-BMKG = {"bmkg_xlsx", "chind", "fklim", "agro", "bmg_posts", "sumbar_daily", "larantuka", "sacad", "sacad_synop", "ghcnd", "knmi"}
+BMKG = {"bmkg_xlsx", "chind", "fklim", "agro", "bmg_posts", "sumbar_daily", "larantuka", "sacad", "sacad_synop", "ghcnd", "knmi", "fdrs"}
 SEQ = LinearSegmentedColormap.from_list("blue", ["#cde2fb", "#86b6ef", "#3987e5", "#256abf", "#184f95", "#0d366b"])
 
 plt.rcParams.update({"font.family": "DejaVu Sans", "font.size": 11, "axes.edgecolor": GRID, "axes.labelcolor": INK2,

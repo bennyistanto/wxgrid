@@ -122,6 +122,14 @@ sources:
     month_col: BULAN
     day_prefix: R                # R1..R31
     id_to_wmo_offset: 96000      # WMO = 96000 + NO STA (F49)
+    # 1994-2001 number the eastern stations without the 97 block; names checked against the 1990-1993 full numbers
+    # and the catalogue (F87, tools/check_chind_east_ids.py). 777 (Pondok Betung, Java) and 388 (no catalogue entry) stay out.
+    check_file_year: true        # skip rows whose year differs from the file name (1999.xls Poso row has TAHUN 0, F87)
+    id_offset_overrides:
+      - offset: 97000
+        ids: [8, 12, 14, 16, 28, 48, 72, 86, 96, 120, 126, 146, 180, 182, 184, 192, 230, 240, 260, 270, 300, 310, 320,
+              340, 372, 374, 378, 380, 385, 390, 395, 406, 430, 460, 502, 530, 560, 570, 580, 600, 630, 682, 686, 690,
+              692, 698, 700, 722, 724, 748, 760, 780, 790, 796, 810, 876, 900, 980]
     missing_codes: [9999]
     unmeasurable_codes: [8888]   # "data tidak terukur" (same as the workbooks)
     unmeasurable_text: [TU, TTU] # "Tidak Terukur", like 8888 (F60-F63); user decisions 2026-11-25
@@ -208,6 +216,10 @@ sources:
     # station-years where a rainfall fingerprint picked one version (F56); other disagreements
     # take the METKLIM per-year file (user decision 2026-10-08) and are flagged source_conflict
     conflict_winners: {"Mojosari 1991": "METKLIM/175A-91.XLS", "Lampineung 1990": "LMPINENG/LPG88-94.XLS"}
+    # password-protected originals, read through unlocked copies saved by the user next to them (F86);
+    # METKLIM/ keeps the per-year-file conflict rule
+    unlocked_sheets:
+      - {file: METKLIM/MUARA-77_nopassword.xlsx, sheet: Sheet1, station: Muara, year: 1977}
     export_code: D
     network: BMKG agro-climate stations
     country: ID
@@ -284,6 +296,21 @@ sources:
     country: ID
     station_namespace: sumsel_posts
     day_convention: "rain post; morning read assumed; corrected by the day-label step"
+  # ---- FDRS 24 h rain (2026-11-27, F87): DATA_FDRS (2004-2005, BMG).mdb, tables FWIInputWx2002..2005 ----
+  - name: fdrs
+    reader: long_csv
+    path: F:/temp/station/other_vars   # cleaned by tools/prepare_fdrs_rain.py from the read-only mdb exports
+    export_code: R
+    network: "ASEAN Fire Danger Rating System inputs, BMG (RAIN_0UTC, 24 h rain to 00 UTC)"
+    country: ID
+    stations: {file: fdrs_rain_idn_stations.csv, id: station, name: name, lat: lat, lon: lon, elev: elev, wmo: wmo}
+    tables:
+      - file: fdrs_rain_idn_daily.csv
+        id: station
+        date: {column: date, format: "%Y-%m-%d"}
+        values: {rr_mm: RR}
+    units: {rr_mm: mm}
+    day_convention: "24 h to 00 UTC, labelled with the 12 LST date; lag 0 against the release (r 0.82, F87); corrected by the day-label step"
 # Provisional plausibility bounds per variable: values outside are flagged, never removed.
 flag_bounds:
   EV: [0, 50]
@@ -423,6 +450,9 @@ crosswalk:
       - ["sacad_synop:996739", "asean_comp:5620670"]   # 2026-10-07 review: Curug-Budiarto SYNOP / Curug Tangerang
       - ["sacad_synop:996615", "asean_comp:5191000"]   # 2026-10-07 review: Ketapang-Rahadi Usman SYNOP / Ketapang
       - ["bmkg_xlsx:96595", "sacad:35"]   # 2026-10-07 review: Beringin / Beringin (user: join)
+      - ["fdrs:97146", "sacad_synop:997146"]   # user 2026-11-27: FDRS Kendari is the airport record (r 0.82, 81% equal at lag 0, 250 days; F87); airport position set in tools/prepare_fdrs_rain.py
+      - ["fdrs:97146", "ghcnd:ID000097146"]    # user 2026-11-27: as above, GHCN 97146 sits with the airport SYNOP
+      - ["bmkg_xlsx:97260", "asean_comp:5841740"]   # user 2026-11-27: Sumbawa Besar, 6.1 km; r 0.77-0.79, 82-89% equal vs bmkg/chind 97260; shared the site before the chind fix (F87)
     separate:
       - ["asean_comp:5090040", "agro:BANDARBUAT"]   # user 2026-10-07: keep separate (was misfiled under join until 2026-10-08): Bandarbuat farm vs Tabing/Padang airport, coords coincide
       - ["asean_comp:5650750", "agro:MARGAHAYU"]   # user 2026-10-07: keep separate (was misfiled under join until 2026-10-08): same name, daily values disagree (r 0.12)
@@ -466,6 +496,8 @@ crosswalk:
       - ["asean_comp:5791130", "pu_sihka:06.13.02180340039"]   # user 2026-11-25: keep separate: Purwantoro 1.6 km, r 0.55, 13% equal wet days; joining would splice two gauges
       - ["chind:97146", "sacad_synop:997146"]   # user 2026-11-25: keep separate: same WMO, 26 km; CH_IND 97146 is a Kendari town record (r 0.01 vs airport SYNOP; r 0.83, 71% equal vs SACA&D 105), tools/check_wmo_97146.py
       - ["chind:97146", "ghcnd:ID000097146"]    # user 2026-11-25: keep separate: as above
+      - ["bmkg_xlsx:97146", "fdrs:97146"]   # user 2026-11-27: FDRS Kendari is the airport record, not Geofisika Kendari (same WMO, 26 km; F87)
+      - ["chind:97146", "fdrs:97146"]       # user 2026-11-27: as above
 
 # Day-label correction (user 2026-10-06: rainfall only; target = BMKG official convention).
 daylabel:
@@ -508,7 +540,7 @@ qc:
     - F:/temp/station/compiled/qc/flags_rr_pu_sihka.csv   # copy of qc_pu_sihka/proposed_exclusions_pu_sihka.csv (tools/qc_pu_sihka_proposal.py), adopted by user 2026-11-26 (F76)
 
 merge:
-  priority: [bmkg_xlsx, chind, fklim_sumatera, sacad_nonblend, sacad2013_extra, knmi, asean_comp, jatim, pu_sihka, agro, sumbar_daily, bmg_posts, larantuka, sumsel_posts, ghcnd, sacad_blend_synop]
+  priority: [bmkg_xlsx, chind, fklim_sumatera, sacad_nonblend, sacad2013_extra, knmi, asean_comp, jatim, pu_sihka, agro, sumbar_daily, bmg_posts, larantuka, sumsel_posts, ghcnd, sacad_blend_synop, fdrs]   # fdrs last (as an unlisted source ranked before 2026-11-27)
   extend_after_primary: true
   exclude_sources:             # kept in observations, left out of the merged view (user 2026-10-07)
     RR: [ghcnd, sacad_blend_synop]   # GTS-derived, UTC-labelled, incomplete daily totals (F22-F23)   # user 2026-10-06: failed fillers may extend past the primary, flagged

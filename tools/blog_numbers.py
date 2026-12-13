@@ -1,53 +1,71 @@
-"""Print the headline numbers the gauge-compilation blog post cites, from the current
-compiled build, so every measured claim traces to this script's output.
+"""Headline numbers cited by the gauge-compilation blog post
+(site repo: docs/blog/20261126-ten-archives-one-rain-record.qmd), from the rainfall release.
 
-Run: python tools/blog_numbers.py   (reads F:/temp/station/compiled)
+Input: F:/temp/station/compiled/export/idn_rr_daily_1866_2025_{long.csv.gz,sites.csv} and summary.json of the build.
+Prints: release totals; per archive the site-days supplied, sites and first/last year; sites with a value per year;
+median sites per day by decade; site-days before 1950; unmeasurable days per archive; day-label shares per year;
+the long-record climatology summary used by tools/blog_figures.py.
+Usage: python tools/blog_numbers.py
 """
 import json
+import sys
 from pathlib import Path
 
 import pandas as pd
 
+sys.stdout.reconfigure(encoding="utf-8")
 C = Path("F:/temp/station/compiled")
-s = json.load(open(C / "summary.json"))
-print("== build")
-print("sources:", len(json.load(open(C / "config_used.yaml".replace(".yaml", ".yaml"))) if False else []) or "see config")
-print("n_stations:", s["n_stations"], "| n_sites:", s["n_sites"], "| n_series:", s["n_series"], "| n_obs:", s["n_obs"])
+E = C / "export"
+PREFIX = "idn_rr_daily_1866_2025"
 
-st = pd.read_csv(C / "stations.csv.gz")
-print("sources:", sorted(st["source"].unique()))
+s = json.load(open(C / "summary.json", encoding="utf-8"))
+print("== build:", {k: s[k] for k in ("n_stations", "n_sites", "n_series", "n_obs") if k in s})
 
-m = pd.read_csv(C / "merged_RR.csv.gz", usecols=["site_id", "date", "series_id", "label", "flag"],
-                dtype={"label": str, "flag": str})
-m["src"] = m["series_id"].str.split(":").str[0]
-m["year"] = m["date"].str[:4].astype(int)
-print("\n== merged RR by source")
-print(m["src"].value_counts().to_dict())
+L = pd.read_csv(E / f"{PREFIX}_long.csv.gz", usecols=["site_id", "date", "rr_mm", "flag", "day_label", "source_dataset"],
+                dtype={"flag": str, "day_label": str})
+L["year"] = L.date.str[:4].astype(int)
+sites = pd.read_csv(E / f"{PREFIX}_sites.csv")
+print(f"== release: {len(L):,} site-days at {L.site_id.nunique():,} sites ({len(sites):,} in the site table), "
+      f"{L.date.min()} to {L.date.max()}; archives {L.source_dataset.nunique()}")
 
-# Indonesian sites only (via stations->site country)
-site_country = st.dropna(subset=["site_id"]).groupby("site_id")["country"].agg(lambda x: x.mode().iat[0])
-m["country"] = m["site_id"].map(site_country)
-idn = m[m["country"] == "ID"]
-print("\n== Indonesian merged RR: sites with any value per year")
-cov = idn.groupby("year")["site_id"].nunique()
-print({y: int(cov.get(y, 0)) for y in [1950, 1970, 1980, 1990, 2000, 2010, 2015, 2021, 2022]})
-print("median Indonesian sites reporting per day, selected years:")
-d = idn.groupby("date")["site_id"].size()
-d.index = pd.to_datetime(d.index)
-print({y: int(d[str(y)].median()) for y in [1980, 1990, 2000, 2010, 2021]})
+print("\n== per archive: site-days supplied, sites, first and last year")
+g = L.groupby("source_dataset").agg(site_days=("date", "size"), sites=("site_id", "nunique"),
+                                    first=("year", "min"), last=("year", "max")).sort_values("site_days", ascending=False)
+print(g.to_string())
 
-print("\n== Indonesian RR day-label shares by year (verified/interpolated/uncertain/unverified)")
-lab = idn.assign(label=idn["label"].fillna("")).groupby(["year", "label"]).size().unstack(fill_value=0)
-lab = lab.div(lab.sum(axis=1), axis=0).round(2)
-for y in [1980, 1990, 2000, 2010, 2020]:
-    if y in lab.index:
-        print(y, {k: float(lab.loc[y, k]) for k in ["verified", "interpolated", "uncertain", "unverified"] if k in lab})
+per_year = L.groupby("year").site_id.nunique()
+print("\n== sites with a value, selected years:",
+      {y: int(per_year.get(y, 0)) for y in (1870, 1880, 1900, 1920, 1940, 1950, 1960, 1975, 1985, 1990, 1995,
+                                            2000, 2005, 2010, 2015, 2018, 2020, 2021, 2022, 2023, 2024, 2025)})
+print("peak year:", int(per_year.idxmax()), int(per_year.max()))
+per_day = L.groupby("date").size()
+dec = (per_day.index.str[:3] + "0s")
+print("median sites per day by decade:", per_day.groupby(dec).median().astype(int).to_dict())
 
-print("\n== flags present in merged RR")
-print(m["flag"].fillna("").str.split(";").explode().value_counts().head(10).to_dict())
+pre = L[L.year < 1950]
+print(f"\n== before 1950: {len(pre):,} site-days at {pre.site_id.nunique()} sites;",
+      pre.source_dataset.value_counts().to_dict())
 
-ex = Path("F:/temp/station/compiled/export")
-if (ex / "idn_rr_daily_1950_2021_sites.csv").exists():
-    sites = pd.read_csv(ex / "idn_rr_daily_1950_2021_sites.csv")
-    print("\n== export: Indonesian sites", len(sites),
-          "| median years with values", int(sites["n_days_with_value"].gt(0).sum() and sites["n_days_with_value"].median() // 365))
+flags = L.flag.fillna("")
+unm = L[flags.str.contains("unmeasurable")]
+print(f"\n== unmeasurable days: {len(unm):,};", unm.source_dataset.value_counts().to_dict())
+print("flag counts:", flags.str.split(";").explode().replace("", pd.NA).dropna().value_counts().to_dict())
+
+lab = L.assign(day_label=L.day_label.fillna("unverified")).groupby(["year", "day_label"]).size().unstack(fill_value=0)
+share = lab.div(lab.sum(axis=1), axis=0).round(2)
+print("\n== day-label shares, selected years")
+for y in (1975, 1980, 1990, 2000, 2005, 2010, 2015, 2020, 2025):
+    print(y, share.loc[y].to_dict())
+tot = L.day_label.fillna("unverified").value_counts(normalize=True).round(3).to_dict()
+print("all years:", tot)
+post79 = L[L.year >= 1979].day_label.fillna("unverified").value_counts(normalize=True).round(3).to_dict()
+print("1979 onward:", post79)
+
+# long-record climatology: unflagged values, years with >= 300 values, sites with >= 10 such years
+good = L[(flags == "") & L.rr_mm.notna()]
+yt = good.groupby(["site_id", "year"]).rr_mm.agg(["sum", "count"])
+yt = yt[yt["count"] >= 300]
+clim = yt.groupby("site_id")["sum"].agg(["mean", "size"])
+clim = clim[clim["size"] >= 10]
+print(f"\n== climatology: {len(clim)} sites with >= 10 years of >= 300 unflagged values; mean annual total "
+      f"p5 {clim['mean'].quantile(.05):.0f}, median {clim['mean'].median():.0f}, p95 {clim['mean'].quantile(.95):.0f} mm")

@@ -31,6 +31,14 @@ searched in every sheet, not only the first (1997 has an empty first sheet); ids
 may be numbers or numeric text; an id >= `id_to_wmo_offset` is already a WMO number (1990-1993 write
 96001, 1994-2001 write 1); a two-digit year means 19xx.
 
+`id_offset_overrides` ([{offset, ids}]) gives other offsets for listed short ids: the CH_IND 1994-2001 files number
+the eastern stations without the 97 block (Manado 14 = WMO 97014, Ambon 724 = 97724), which 96000 + id would miss (F87).
+The same ids written as full numbers in the base block (1998.xls: 96014 MENADO) are moved too, when that number is not
+in the catalogue.
+
+`check_file_year: true` skips (and counts) rows whose year differs from a four-digit year leading the file name: one
+row of CH_IND `1999.xls` (Poso, January) writes TAHUN 0 (F87).
+
 Everything about the layout is in the config, so a differently named but same-shaped set
 (e.g. the `rini` files with `D1..D31`) is a second config entry, not new code.
 """
@@ -105,6 +113,7 @@ def read(src, bbox):
     var = src["variable"]
     missing = set(float(x) for x in src.get("missing_codes", []))
     offset = int(src["id_to_wmo_offset"])
+    id_offset = {int(i): int(o["offset"]) for o in src.get("id_offset_overrides", []) or [] for i in o["ids"]}
     cat = _catalogue(src)
     ns = src.get("station_namespace", src["name"])
     long = []  # (wmo, date, value)
@@ -117,7 +126,10 @@ def read(src, bbox):
     id_cols = [norm(x) for x in (src["id_col"] if isinstance(src["id_col"], list) else [src["id_col"]])]
     yc, mc = norm(src["year_col"]), norm(src["month_col"])
     unmeas_rows = []
+    year_mismatch = Counter()
     for name, data in _books(src):
+        fm = re.match(r"(\d{4})", Path(name).name)
+        file_year = int(fm.group(1)) if (fm and src.get("check_file_year")) else None
         found = None
         for sh in xlrd.open_workbook(file_contents=data).sheets():   # first sheet holding the header
             for r in range(min(6, sh.nrows)):
@@ -139,13 +151,19 @@ def read(src, bbox):
             sid, yr, mo = (_num(sh.cell_value(r, i)) for i in (i_id, i_y, i_m))
             if sid is None or yr is None or mo is None:
                 continue
-            wmo = int(sid) if sid >= offset else offset + int(sid)   # 1990-1993 already write the WMO number
+            # 1990-1993 already write the WMO number; listed short ids take their own block (eastern stations, F87)
+            wmo = int(sid) if sid >= offset else id_offset.get(int(sid), offset) + int(sid)
+            if wmo not in cat and 0 <= wmo - offset < 1000 and (wmo - offset) in id_offset:
+                wmo = id_offset[wmo - offset] + wmo - offset
             if wmo not in cat:
                 skipped.add(f"wmo:{wmo}")
                 continue
             yr, mo = int(yr), int(mo)
             if yr < 100:   # two-digit year (1997 file)
                 yr += 1900
+            if file_year is not None and yr != file_year:
+                year_mismatch[(name, yr)] += 1
+                continue
             for c, day in day_cols:
                 v = sh.cell_value(r, c)
                 if isinstance(v, str):
@@ -200,6 +218,8 @@ def read(src, bbox):
         for (_, t), n in text_skipped.items():
             tok[t] += n
         print(f"  text cells skipped (not values): {dict(tok.most_common(8))}")
+    if year_mismatch:
+        print(f"  rows skipped, year differs from the file name: {dict(year_mismatch)}")
     print(f"  read {src['path']}: {len(stations)} stations, {len(series)} series"
           + (f" ({len([s for s in skipped if s.startswith('wmo:')])} WMO not in catalogue)" if skipped else ""))
     return (pd.DataFrame(stations), pd.DataFrame(series),

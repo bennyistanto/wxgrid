@@ -18,6 +18,8 @@ Steps:
      2026-10-08), else the first source, and are flagged "source_conflict".
 Undated files (JAKENAN.XLS, 052X-ACC, LRNG81.CSV) only duplicate dated data (F56) and are
 not read; SIKKA.XLS has no locatable station and is not read.
+Password-protected originals are read through unlocked .xlsx copies saved by the user, listed in the
+source config as `unlocked_sheets` ({file, sheet, station, year}) and parsed like step 1 (F86).
 """
 import os
 import re
@@ -37,6 +39,25 @@ LONG_FILES = {"KAMBARA.XLS": "Kambara", "METKLIM/BENKEL.XLS": "Bengkel"}
 GRID_FILES = {"FLORES/WMILOK90.XLS": ("Watumilok", [1990]), "FLORES/WMILOK91.XLS": ("Watumilok", [1991]),
               "FLORES/WBL90-91.XLS": ("Wairbleler", [1990, 1991]), "FLORES/MPA-9091.XLS": ("Magepanda", [1990, 1991])}
 BEKASI = {"32H99b": "Pondokbalas", "32H96a": "Rawamerta"}
+
+
+class _XlsxSheet:
+    """The part of the xlrd sheet API that parse_sheet uses, over an openpyxl worksheet (unlocked copies)."""
+
+    def __init__(self, ws):
+        from openpyxl.utils.datetime import to_excel
+        self.name = ws.title
+        rows = [list(r) for r in ws.iter_rows(values_only=True)]
+        self.nrows = len(rows)
+        self.ncols = max((len(r) for r in rows), default=0)
+        # xlrd gives every number as float, empty cells as "" and dates as serials
+        cell = lambda x: ("" if x is None else float(to_excel(x)) if hasattr(x, "year")
+                          else float(x) if isinstance(x, (int, float)) and not isinstance(x, bool) else x)
+        self._v = [[cell(x) for x in r]
+                   + [""] * (self.ncols - len(r)) for r in rows]
+
+    def cell_value(self, r, c):
+        return self._v[r][c]
 
 
 def _kind(f):
@@ -118,6 +139,15 @@ def read(src, bbox):
             chunks.append(_fix_swaps(df).assign(station=r["station"], file=f, sheet=sn))
             report["sheets_used"] += 1
         wb.release_resources()
+    for u in src.get("unlocked_sheets", []) or []:
+        import openpyxl
+        ws = openpyxl.load_workbook(str(root / u["file"]), read_only=True, data_only=True)[u["sheet"]]
+        df, meta = parse_sheet(_XlsxSheet(ws), 0, year_hint=int(u["year"]))
+        if df is None:
+            raise ValueError(f"unlocked sheet {u['file']}[{u['sheet']}] gave no records: {meta}")
+        df = df[df["date"].dt.year == int(u["year"])]
+        chunks.append(_fix_swaps(df).assign(station=u["station"], file=u["file"], sheet=u["sheet"]))
+        report["sheets_used"] += 1
 
     # 2. other layouts
     def first_sheet(f):
